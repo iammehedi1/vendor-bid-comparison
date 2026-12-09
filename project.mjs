@@ -23,6 +23,20 @@ export function ranked(state) {
     Boolean(a.missing.length) - Boolean(b.missing.length) || a.total - b.total || a.offer.lead - b.offer.lead);
 }
 export function apply(state, action, input) {
+  if (action === 'open-bid') {
+    const [vendor, code] = input.id.split(':');
+    const offer = get(state.offers, vendor, 'vendor');
+    const item = get(state.items, code, 'line item');
+    state.editBid = { offer: offer.id, item: item.id };
+    return `Editing ${item.name} from ${offer.name}.`;
+  }
+  if (action === 'nominate') {
+    const offer = get(state.offers, input.id, 'vendor');
+    requireThat(!evaluate(state, offer).missing.length, 'Complete every required line before awarding.');
+    state.awardCandidate = offer.id;
+    return `Selected ${offer.name}. Enter the award rationale.`;
+  }
+
   const offer = get(state.offers, input.offer, 'vendor');
   if (action === 'price') {
     const item = get(state.items, input.item, 'line item');
@@ -46,36 +60,38 @@ export function apply(state, action, input) {
   return `Award recorded for ${offer.name}.`;
 }
 export function view(state) {
-  const all = ranked(state);
-  const complete = all.filter(row => !row.missing.length);
-  const options = state.offers.map(row => [row.id, row.name]);
-  return {
-    facts: [['Complete offers', complete.length], ['Lowest delivered', complete.length ? money(complete[0].total) : 'Pending'], ['Target lead time', `${deadline} days`]],
-    panels: [
-      { title: 'Delivered-price comparison', wide: true, hint: 'Complete quotes rank by delivered price, then shorter lead time.',
-        content: table(['Vendor', ...state.items.map(item => item.name), 'Delivery', 'Delivered', 'Lead time', 'Eligibility'],
-          all.map(({ offer, total, missing }) => [
-            cell(offer.name), ...state.items.map(item => offer.prices[item.id] ? money(offer.prices[item.id]) : 'Missing'),
-            money(offer.delivery), missing.length ? 'Partial ' + money(total) : money(total),
-            offer.lead + (offer.lead > deadline ? ' days · over target' : ' days'),
-            missing.length ? `Missing ${cell(missing.join(', '))}` : badge('Complete'),
-          ])) },
-      { title: 'Edit vendor quote', content: form('price', [
-        select('offer', 'Vendor', options), select('item', 'Required line', state.items.map(item => [item.id, item.name])),
-        field('price','Unit price', { type:'number',min:.01,step:.01 }),
-      ], 'Save line price') + form('delivery', [
-        select('offer', 'Delivery vendor', options), field('cost', 'Delivery cost', { type:'number',min:0,step:.01,value:0 }),
-        field('lead','Lead time (days)', { type:'number',min:1 }),
-      ], 'Save delivery') },
-      { title: 'Award record', hint: 'An award preserves the delivered quote and the decision rationale.',
-        content: state.award ? summary([['Awarded vendor', state.award.vendor], ['Delivered price', money(state.award.total)],
-          ['Lead time', state.award.lead + ' days'], ['Rationale', state.award.reason]]) + `<div class="toolbar">${button('export', 'Download award CSV')}</div>` :
-          form('award', [select('offer', 'Award vendor', options), field('reason', 'Award rationale')], 'Record award') },
-      { title: 'Purchase requirements', wide: true, content: table(['Item', 'Quantity', 'Specification'],
-        state.items.map(item => [cell(item.name), item.qty, cell(item.spec)])) },
-    ],
-  };
+  const ranking=ranked(state), complete=ranking.filter(row=>!row.missing.length);
+  const options=state.offers.map(row=>[row.id,row.name]);
+  const columns=['Requirement',...ranking.map(({offer})=>offer.name)];
+  const rows=state.items.map(item=>{
+    const quoted=ranking.filter(({offer})=>Object.hasOwn(offer.prices,item.id));
+    const minimum=Math.min(...quoted.map(({offer})=>offer.prices[item.id]));
+    return [`<strong>${cell(item.name)}</strong><small>${item.qty} units · ${cell(item.spec)}</small>`,
+      ...ranking.map(({offer})=>{
+        const price=offer.prices[item.id];
+        return `<div class="${price===minimum?'row-low':''}">${button('open-bid',price?money(price):'Add missing price',`${offer.id}:${item.id}`)}
+          <small>${price===minimum?'Lowest unit bid':price?'Per unit':'Required'}</small></div>`;
+      })];
+  });
+  rows.push(['Delivery cost',...ranking.map(({offer})=>money(offer.delivery))]);
+  rows.push(['Delivered total',...ranking.map(({offer,missing,total})=>`<strong>${missing.length?'Partial ':''}${money(total)}</strong>
+    <small>${offer.lead} days${offer.lead>deadline?' · over target':''}</small>`)]);
+  rows.push(['Eligible to award',...ranking.map(({offer,missing})=>missing.length?`Missing ${cell(missing.join(', '))}`:
+    `${badge(complete[0]?.offer.id===offer.id?'Lowest complete':'Complete')}${state.award?'':button('nominate','Select vendor',offer.id)}`)]);
+  return `<header class="sourcing"><div><h1>Office supply bids</h1><p>Compare the same basket across suppliers. Target delivery is ${deadline} days.</p></div></header>
+    <section class="price-matrix" aria-labelledby="matrix-title"><header><h2 id="matrix-title">Bid comparison matrix</h2><span>Unit prices in USD</span></header>
+      ${table(columns,rows)}<p class="muted">Complete bids rank by delivered price. Shorter lead time breaks a tie.</p></section>
+    <div class="sourcing-actions"><section class="edit-bid"><h2>Update a bid</h2>
+      ${form('price',[select('offer','Vendor',options,state.editBid?.offer),select('item','Required line',state.items.map(item=>[item.id,item.name]),state.editBid?.item),
+      field('price','Unit price',{type:'number',min:.01,step:.01})],'Save line price')}
+      <details><summary>Change delivery cost or lead time</summary>${form('delivery',[select('offer','Delivery vendor',options),
+        field('cost','Delivery cost',{type:'number',min:0,step:.01,value:0}),field('lead','Lead time (days)',{type:'number',min:1})],'Save delivery')}</details>
+    </section><section id="award" class="award"><h2>Award record</h2>
+    ${state.award?summary([['Awarded vendor',state.award.vendor],['Delivered price',money(state.award.total)],['Lead time',state.award.lead+' days'],['Rationale',state.award.reason]])+
+       `<div class="toolbar">${button('export','Download award CSV')}</div>`
+       :form('award',[select('offer','Award vendor',options,state.awardCandidate),field('reason','Award rationale')],'Record award')}</section></div>`;
 }
+
 export function exportRows(state) {
   requireThat(state.award, 'Record an award before exporting.');
   const a = state.award;
