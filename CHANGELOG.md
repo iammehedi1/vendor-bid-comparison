@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- `whole` accepts only plain decimal whole numbers, rejecting hex, exponent and near-integer decimal strings.
+- Text and rationale limits count Unicode code points instead of UTF-16 code units.
+- Malformed `open-bid` input and unknown actions fail with validation errors instead of a `TypeError`; unknown actions are rejected before vendor lookup.
+- Quantities and lead times from saved state are escaped in the generated matrix HTML.
+- Saved browser state is validated before use; malformed or legacy state falls back to the example data with an error message instead of crashing on load.
+- Tests: 21 node:test tests, including regression tests for the fixes above.
+
 ## 1.1.0 - 2026-12-16
 
 - Bids over the 8-day lead-time target now rank after on-time bids, with "Best on-time bid", "Best complete bid" and "Complete, late" badges.

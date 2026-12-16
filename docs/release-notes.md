@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- Hardening fixes; see `CHANGELOG.md`.
+- Local checks (macOS, Node 24.24.0): `npm run coverage` 21 tests pass, line coverage `project.mjs` 99.20%, `ui.mjs` 97.56%; `npm run sample` leaves `docs/` unchanged.
+- Not yet verified in CI or a browser.
+
 ## v1.1.0 - 2026-12-16
 
 - Tested commit: `5b9890a`. The commit that adds this file changes only this file; CI runs on it as well and the release tag points at it.

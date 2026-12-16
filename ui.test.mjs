@@ -24,7 +24,7 @@ test('cents round-trips every two-decimal value up to $100', () => {
 test('whole accepts only safe integers inside the range', () => {
   assert.equal(whole('3', 'Qty'), 3);
   assert.equal(whole(99999, 'Qty'), 99999);
-  for (const bad of ['', ' ', '0', '-2', '1.5', '2e2x', 'NaN', '100000', null, undefined]) {
+  for (const bad of ['', ' ', '0', '-2', '1.5', '1e2', '0x10', '3.0000000000000001', '2e2x', 'NaN', '100000', null, undefined]) {
     assert.throws(() => whole(bad, 'Qty'), /whole number/, String(bad));
   }
   assert.equal(whole('0', 'Qty', 0), 0);
@@ -34,6 +34,8 @@ test('requiredText trims and enforces length', () => {
   assert.equal(requiredText('  Ana  ', 'Name'), 'Ana');
   assert.throws(() => requiredText('   ', 'Name'), /Enter name/);
   assert.throws(() => requiredText('x'.repeat(141), 'Name'), /140/);
+  assert.equal(requiredText('😀'.repeat(140), 'Name'), '😀'.repeat(140));
+  assert.throws(() => requiredText('😀'.repeat(141), 'Name'), /140/);
 });
 
 test('csv quotes every field, doubles quotes and neutralises spreadsheet formulas', () => {

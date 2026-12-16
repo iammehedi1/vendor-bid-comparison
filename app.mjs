@@ -1,4 +1,4 @@
-import { escape, csv } from './ui.mjs';
+import { csv } from './ui.mjs';
 import * as project from './project.mjs';
 
 const repoLink = document.querySelector('[data-repo]');
@@ -15,7 +15,10 @@ let state = readState();
 function readState() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved && saved.version === 1) return saved.data;
+    if (saved && saved.version === 1) {
+      if (project.isValidState(saved.data)) return saved.data;
+      throw new Error('Saved state has an invalid shape.');
+    }
   } catch {
     announce('Saved demo data could not be read. The example data has been loaded.', 'error');
   }

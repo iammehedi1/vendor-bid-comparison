@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apply, deadline, evaluate, exportRows, ranked, seed, view } from './project.mjs';
+import { apply, deadline, evaluate, exportRows, isValidState, ranked, seed, view } from './project.mjs';
 import { prng } from './prng.mjs';
 
 const ids = state => ranked(state).map(row => row.offer.id);
@@ -77,6 +77,51 @@ test('view marks the lowest unit bid per line and escapes vendor text', () => {
   const html = view(state);
   assert.ok(!html.includes('<b>Oak'));
   assert.ok(html.includes('Best on-time bid'));
+});
+
+test('view escapes quantities and lead times from saved state', () => {
+  const state = seed();
+  state.items[0].qty = '<img src=x onerror=alert(1)>';
+  state.offers[0].lead = '<img src=x onerror=alert(2)>';
+  const html = view(state);
+  assert.ok(!html.includes('<img'));
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(html.includes('&lt;img src=x onerror=alert(2)&gt;'));
+});
+
+test('rationale length counts Unicode characters, not UTF-16 code units', () => {
+  const state = seed();
+  assert.throws(() => apply(state, 'award', { offer: 'DAY', reason: '😀'.repeat(10) }), /not the top-ranked bid/);
+  apply(state, 'award', { offer: 'DAY', reason: '😀'.repeat(20) });
+  assert.equal(state.award.topRanked, false);
+});
+
+test('malformed inputs and unknown actions fail validation instead of throwing TypeError', () => {
+  assert.throws(() => apply(seed(), 'open-bid', {}), /available vendor/);
+  assert.throws(() => apply(seed(), 'open-bid', null), /available vendor/);
+  assert.throws(() => apply(seed(), 'open-bid', { id: 'OAK' }), /line item/);
+  assert.throws(() => apply(seed(), 'bogus', {}), /available action/);
+  assert.throws(() => apply(seed(), null, {}), /available action/);
+  assert.throws(() => apply(seed(), 'award', null), /available vendor/);
+});
+
+test('saved state validation accepts real states and rejects corrupt or legacy shapes', () => {
+  assert.equal(isValidState(seed()), true);
+  const edited = seed();
+  apply(edited, 'open-bid', { id: 'OAK:lamp' });
+  assert.equal(isValidState(edited), true);
+  const awarded = seed();
+  apply(awarded, 'award', { offer: 'OAK', reason: 'Top bid' });
+  assert.equal(isValidState(awarded), true);
+  for (const bad of [null, {}, { ...seed(), items: null }, { ...seed(), offers: {} },
+    { ...seed(), offers: [{ ...seed().offers[0], prices: null }] },
+    { ...seed(), award: { vendor: 'Oak Desk Supply' } }]) {
+    assert.equal(isValidState(bad), false, JSON.stringify(bad).slice(0, 80));
+  }
+  const legacy = seed();
+  apply(legacy, 'award', { offer: 'OAK', reason: 'Top bid' });
+  delete legacy.award.topRanked;
+  assert.equal(isValidState(legacy), false);
 });
 
 test('property: the top-ranked bid is always complete when any complete bid exists and never beaten on the sort keys', () => {
