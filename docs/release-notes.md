@@ -1,6 +1,6 @@
 # Release notes
 
-## Unreleased
+## v1.1.1 - 2026-12-17
 
 - Hardening fixes; see `CHANGELOG.md`.
 - Local checks (macOS, Node 24.24.0): `npm run coverage` 21 tests pass, line coverage `project.mjs` 99.20%, `ui.mjs` 97.56%; `npm run sample` leaves `docs/` unchanged.

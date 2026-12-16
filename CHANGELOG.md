@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 - 2026-12-17
 
 - `whole` accepts only plain decimal whole numbers, rejecting hex, exponent and near-integer decimal strings.
 - Text and rationale limits count Unicode code points instead of UTF-16 code units.
