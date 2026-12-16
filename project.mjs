@@ -1,7 +1,7 @@
 import { badge, button, cell, cents, field, form, get, money, requiredText, requireThat, select, summary, table, whole } from './ui.mjs';
 
 export const slug = 'vendor-bid-comparison';
-const deadline = 8;
+export const deadline = 8; // target lead time in days
 export function seed() {
   return { items: [
     { id: 'lamp', name: 'Desk lamp', qty: 8, spec: 'Adjustable arm' },
@@ -16,11 +16,13 @@ export function seed() {
 export function evaluate(state, offer) {
   const missing = state.items.filter(item => !Object.hasOwn(offer.prices, item.id)).map(item => item.name);
   const total = state.items.reduce((sum, item) => sum + item.qty * (offer.prices[item.id] || 0), offer.delivery);
-  return { offer, missing, total };
+  return { offer, missing, total, onTime: offer.lead <= deadline };
 }
+// Complete bids first, then on-time bids, then delivered price, lead time and vendor id (so ties are stable).
 export function ranked(state) {
   return state.offers.map(offer => evaluate(state, offer)).sort((a, b) =>
-    Boolean(a.missing.length) - Boolean(b.missing.length) || a.total - b.total || a.offer.lead - b.offer.lead);
+    Boolean(a.missing.length) - Boolean(b.missing.length) || b.onTime - a.onTime || a.total - b.total ||
+    a.offer.lead - b.offer.lead || a.offer.id.localeCompare(b.offer.id));
 }
 export function apply(state, action, input) {
   if (action === 'open-bid') {
@@ -55,7 +57,9 @@ export function apply(state, action, input) {
   const evaluation = evaluate(state, offer);
   requireThat(!evaluation.missing.length, 'Complete every required line before awarding.');
   const reason = requiredText(input.reason, 'Award rationale', 180);
-  state.award = { vendor: offer.name, total: evaluation.total, lead: offer.lead, reason,
+  const best = ranked(state)[0];
+  if (best.offer.id !== offer.id) requireThat(reason.length >= 20, `${offer.name} is not the top-ranked bid; give a rationale of at least 20 characters.`);
+  state.award = { vendor: offer.name, total: evaluation.total, lead: offer.lead, reason, topRanked: best.offer.id === offer.id,
     lines: state.items.map(item => ({ name: item.name, qty: item.qty, unit: offer.prices[item.id] })), delivery: offer.delivery };
   return `Award recorded for ${offer.name}.`;
 }
@@ -77,10 +81,10 @@ export function view(state) {
   rows.push(['Delivered total',...ranking.map(({offer,missing,total})=>`<strong>${missing.length?'Partial ':''}${money(total)}</strong>
     <small>${offer.lead} days${offer.lead>deadline?' · over target':''}</small>`)]);
   rows.push(['Eligible to award',...ranking.map(({offer,missing})=>missing.length?`Missing ${cell(missing.join(', '))}`:
-    `${badge(complete[0]?.offer.id===offer.id?'Lowest complete':'Complete')}${state.award?'':button('nominate','Select vendor',offer.id)}`)]);
+    `${badge(complete[0]?.offer.id===offer.id?(complete[0].onTime?'Best on-time bid':'Best complete bid'):offer.lead>deadline?'Complete, late':'Complete')}${state.award?'':button('nominate','Select vendor',offer.id)}`)]);
   return `<header class="sourcing"><div><h1>Office supply bids</h1><p>Compare the same basket across suppliers. Target delivery is ${deadline} days.</p></div></header>
     <section class="price-matrix" aria-labelledby="matrix-title"><header><h2 id="matrix-title">Bid comparison matrix</h2><span>Unit prices in USD</span></header>
-      ${table(columns,rows)}<p class="muted">Complete bids rank by delivered price. Shorter lead time breaks a tie.</p></section>
+      ${table(columns,rows)}<p class="muted">Complete bids rank first, on-time bids (${deadline} days or less) ahead of late ones, then by delivered price; shorter lead time breaks a tie. Awarding anything but the top bid needs a 20-character rationale.</p></section>
     <div class="sourcing-actions"><section class="edit-bid"><h2>Update a bid</h2>
       ${form('price',[select('offer','Vendor',options,state.editBid?.offer),select('item','Required line',state.items.map(item=>[item.id,item.name]),state.editBid?.item),
       field('price','Unit price',{type:'number',min:.01,step:.01})],'Save line price')}
@@ -95,6 +99,8 @@ export function view(state) {
 export function exportRows(state) {
   requireThat(state.award, 'Record an award before exporting.');
   const a = state.award;
-  return { name: 'award-record', rows: [['Vendor', a.vendor], ['Delivered cents', a.total], ['Lead days', a.lead], ['Rationale', a.reason],
-    ['Delivery cents', a.delivery], ['Item', 'Quantity', 'Unit cents'], ...a.lines.map(item => [item.name, item.qty, item.unit])] };
+  const usd = value => (value / 100).toFixed(2);
+  return { name: 'award-record', rows: [['Vendor', a.vendor], ['Delivered total (USD)', usd(a.total)], ['Lead days', a.lead],
+    ['Top-ranked bid', a.topRanked === false ? 'No' : 'Yes'], ['Rationale', a.reason], ['Delivery (USD)', usd(a.delivery)],
+    ['Item', 'Quantity', 'Unit price (USD)', 'Line total (USD)'], ...a.lines.map(item => [item.name, item.qty, usd(item.unit), usd(item.qty * item.unit)])] };
 }
